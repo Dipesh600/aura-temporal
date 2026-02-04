@@ -1,0 +1,177 @@
+rules_version = '2';
+
+/**
+ * Aura Firestore Security Rules
+ * 
+ * Implements user data isolation and field-level validation.
+ * Each user can only access their own data.
+ */
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ===== Helper Functions =====
+    
+    // Check if user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Check if user owns this document
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Get user document
+    function getUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    
+    // Check subscription tier
+    function hasSubscription(tier) {
+      let user = getUserDoc();
+      return user.subscription.tier == tier && user.subscription.isActive == true;
+    }
+    
+    // Check if user has pro or higher
+    function hasPro() {
+      let user = getUserDoc();
+      return user.subscription.isActive == true && 
+             (user.subscription.tier == 'pro' || user.subscription.tier == 'team');
+    }
+    
+    // Validate timestamp is in the past or future
+    function isValidTimestamp(ts) {
+      return ts is timestamp;
+    }
+    
+    // Validate string length
+    function isValidString(str, maxLen) {
+      return str is string && str.size() <= maxLen;
+    }
+    
+    // ===== User Documents =====
+    
+    match /users/{userId} {
+      // Users can only read/write their own document
+      allow read: if isOwner(userId);
+      
+      // Users cannot create their own document (done by Cloud Function)
+      allow create: if false;
+      
+      // Users can update only specific fields
+      allow update: if isOwner(userId) && 
+        // Prevent modifying subscription directly (only via webhooks)
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscription', 'createdAt', 'id']);
+      
+      // Users cannot delete their own document (handled by Cloud Function)
+      allow delete: if false;
+      
+      // ===== Devices Subcollection =====
+      
+      match /devices/{deviceId} {
+        allow read: if isOwner(userId);
+        
+        // Devices are managed via Cloud Functions
+        allow create, update, delete: if false;
+      }
+      
+      // ===== Reminders Subcollection =====
+      
+      match /reminders/{reminderId} {
+        allow read: if isOwner(userId);
+        
+        // Validate reminder creation
+        allow create: if isOwner(userId) &&
+          // Required fields
+          request.resource.data.keys().hasAll(['id', 'userId', 'title', 'dueAt', 'priority', 'createdAt']) &&
+          // Validate userId matches
+          request.resource.data.userId == userId &&
+          // Validate title
+          isValidString(request.resource.data.title, 500) &&
+          // Validate priority
+          request.resource.data.priority in ['low', 'normal', 'urgent'] &&
+          // Validate timestamps
+          isValidTimestamp(request.resource.data.dueAt) &&
+          isValidTimestamp(request.resource.data.createdAt);
+        
+        // Validate reminder updates
+        allow update: if isOwner(userId) &&
+          // Cannot change id or userId
+          request.resource.data.id == resource.data.id &&
+          request.resource.data.userId == resource.data.userId &&
+          // Cannot change createdAt
+          request.resource.data.createdAt == resource.data.createdAt &&
+          // Validate title if changed
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['title']) ||
+           isValidString(request.resource.data.title, 500)) &&
+          // Validate priority if changed
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['priority']) ||
+           request.resource.data.priority in ['low', 'normal', 'urgent']);
+        
+        // Allow soft delete (archive) and hard delete
+        allow delete: if isOwner(userId);
+      }
+      
+      // ===== Categories Subcollection =====
+      
+      match /categories/{categoryId} {
+        allow read: if isOwner(userId);
+        
+        allow create: if isOwner(userId) &&
+          request.resource.data.keys().hasAll(['id', 'name', 'color', 'createdAt']) &&
+          isValidString(request.resource.data.name, 100) &&
+          isValidString(request.resource.data.color, 20);
+        
+        allow update: if isOwner(userId) &&
+          request.resource.data.id == resource.data.id &&
+          isValidString(request.resource.data.name, 100);
+        
+        allow delete: if isOwner(userId);
+      }
+      
+      // ===== Scheduled Notifications Subcollection =====
+      
+      match /scheduledNotifications/{notificationId} {
+        allow read: if isOwner(userId);
+        
+        // Notifications are managed via Cloud Functions
+        allow create, update, delete: if false;
+      }
+      
+      // ===== Sync Events Subcollection (read-only for client) =====
+      
+      match /syncEvents/{eventId} {
+        allow read: if isOwner(userId);
+        allow create, update, delete: if false;
+      }
+    }
+    
+    // ===== Webhook Events (admin only) =====
+    
+    match /webhookEvents/{eventId} {
+      // Only accessible by admin SDK (Cloud Functions)
+      allow read, write: if false;
+    }
+    
+    // ===== Global Settings (read-only) =====
+    
+    match /settings/{settingId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+    
+    // ===== Feature Flags (read-only) =====
+    
+    match /featureFlags/{flagId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+    
+    // ===== Deny all other access =====
+    
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

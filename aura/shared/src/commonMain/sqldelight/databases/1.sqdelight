@@ -1,0 +1,176 @@
+-- Aura Database Schema (Migration 1: Initial)
+
+CREATE TABLE reminder (
+    id TEXT PRIMARY KEY NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT,
+    created_at INTEGER NOT NULL, -- Instant as epoch milliseconds
+    due_at INTEGER NOT NULL,
+    completed_at INTEGER,
+    priority TEXT NOT NULL, -- LOW, NORMAL, HIGH, URGENT
+    recurrence_rule_json TEXT, -- Serialized RecurrenceRule as JSON
+    notification_settings_json TEXT NOT NULL, -- Serialized NotificationSettings
+    tags TEXT, -- Comma-separated or JSON array
+    device_id TEXT NOT NULL,
+    synced_at INTEGER,
+    is_archived INTEGER NOT NULL DEFAULT 0,
+    is_pinned INTEGER NOT NULL DEFAULT 0,
+    custom_snooze_duration INTEGER, -- minutes
+    updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX idx_reminder_due_at ON reminder(due_at);
+CREATE INDEX idx_reminder_created_at ON reminder(created_at);
+CREATE INDEX idx_reminder_device_id ON reminder(device_id);
+CREATE INDEX idx_reminder_is_archived ON reminder(is_archived);
+CREATE INDEX idx_reminder_completed_at ON reminder(completed_at);
+
+CREATE TABLE notification_instance (
+    id TEXT PRIMARY KEY NOT NULL,
+    reminder_id TEXT NOT NULL,
+    scheduled_at INTEGER NOT NULL,
+    sent_at INTEGER,
+    dismissed_at INTEGER,
+    snoozed_at INTEGER,
+    snooze_duration INTEGER, -- minutes
+    snooze_reason TEXT,
+    device_id TEXT NOT NULL,
+    FOREIGN KEY (reminder_id) REFERENCES reminder(id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_notification_reminder_id ON notification_instance(reminder_id);
+CREATE INDEX idx_notification_device_id ON notification_instance(device_id);
+CREATE INDEX idx_notification_dismissed_at ON notification_instance(dismissed_at);
+
+-- Sync metadata for cross-device synchronization
+CREATE TABLE sync_metadata (
+    id TEXT PRIMARY KEY NOT NULL,
+    entity_type TEXT NOT NULL, -- "reminder", "notification"
+    entity_id TEXT NOT NULL,
+    operation TEXT NOT NULL, -- "create", "update", "delete"
+    synced_at INTEGER NOT NULL,
+    synced_to_devices TEXT, -- Comma-separated device IDs
+    local_only INTEGER NOT NULL DEFAULT 0, -- Skip sync for local-only items
+    sync_status TEXT NOT NULL DEFAULT "pending" -- pending, synced, failed
+);
+
+CREATE INDEX idx_sync_entity ON sync_metadata(entity_type, entity_id);
+CREATE INDEX idx_sync_status ON sync_metadata(sync_status);
+
+-- Device registration for FCM and cross-device sync
+CREATE TABLE device_registration (
+    id TEXT PRIMARY KEY NOT NULL,
+    device_name TEXT NOT NULL,
+    fcm_token TEXT NOT NULL,
+    platform TEXT NOT NULL, -- "ios", "android"
+    os_version TEXT,
+    app_version TEXT,
+    registered_at INTEGER NOT NULL,
+    last_active_at INTEGER NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE INDEX idx_device_fcm_token ON device_registration(fcm_token);
+
+-- Queries for ReminderRepository
+
+upsertReminder:
+INSERT OR REPLACE INTO reminder(
+    id, title, description, created_at, due_at, completed_at, priority,
+    recurrence_rule_json, notification_settings_json, tags, device_id,
+    synced_at, is_archived, is_pinned, custom_snooze_duration, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectAll:
+SELECT * FROM reminder WHERE is_archived = 0 ORDER BY due_at ASC, priority DESC;
+
+selectById:
+SELECT * FROM reminder WHERE id = ?;
+
+selectActive:
+SELECT * FROM reminder WHERE is_archived = 0 AND completed_at IS NULL ORDER BY due_at ASC;
+
+selectCompleted:
+SELECT * FROM reminder WHERE completed_at IS NOT NULL ORDER BY completed_at DESC;
+
+selectDueInRange:
+SELECT * FROM reminder 
+WHERE is_archived = 0 AND due_at >= ? AND due_at <= ? 
+ORDER BY due_at ASC;
+
+selectPinned:
+SELECT * FROM reminder WHERE is_pinned = 1 AND is_archived = 0 ORDER BY due_at ASC;
+
+searchByTitleOrDescription:
+SELECT * FROM reminder 
+WHERE is_archived = 0 AND (title LIKE ? OR description LIKE ?)
+ORDER BY due_at ASC;
+
+deleteById:
+DELETE FROM reminder WHERE id = ?;
+
+updateArchived:
+UPDATE reminder SET is_archived = ? WHERE id = ?;
+
+updateCompleted:
+UPDATE reminder SET completed_at = ? WHERE id = ?;
+
+updatePinned:
+UPDATE reminder SET is_pinned = ? WHERE id = ?;
+
+updateSnooze:
+UPDATE reminder SET custom_snooze_duration = ? WHERE id = ?;
+
+deleteCompletedBefore:
+DELETE FROM reminder WHERE completed_at IS NOT NULL AND completed_at < ?;
+
+-- Queries for NotificationInstance
+
+insertNotification:
+INSERT INTO notification_instance(
+    id, reminder_id, scheduled_at, sent_at, dismissed_at,
+    snoozed_at, snooze_duration, snooze_reason, device_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectByReminderAndNotDismissed:
+SELECT * FROM notification_instance 
+WHERE reminder_id = ? AND dismissed_at IS NULL
+ORDER BY scheduled_at DESC;
+
+updateSent:
+UPDATE notification_instance SET sent_at = ? WHERE id = ?;
+
+updateDismissed:
+UPDATE notification_instance SET dismissed_at = ? WHERE id = ?;
+
+updateSnoozed:
+UPDATE notification_instance 
+SET snoozed_at = ?, snooze_duration = ?, snooze_reason = ? 
+WHERE id = ?;
+
+deleteNotificationById:
+DELETE FROM notification_instance WHERE id = ?;
+
+-- Queries for SyncMetadata
+
+insertSyncMetadata:
+INSERT INTO sync_metadata(id, entity_type, entity_id, operation, synced_at, synced_to_devices, sync_status)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+selectPendingSyncItems:
+SELECT * FROM sync_metadata WHERE sync_status = 'pending' ORDER BY synced_at ASC;
+
+updateSyncStatus:
+UPDATE sync_metadata SET sync_status = ? WHERE id = ?;
+
+-- Queries for DeviceRegistration
+
+insertDevice:
+INSERT OR REPLACE INTO device_registration(id, device_name, fcm_token, platform, os_version, app_version, registered_at, last_active_at, is_active)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectAllActiveDevices:
+SELECT * FROM device_registration WHERE is_active = 1 ORDER BY last_active_at DESC;
+
+updateDeviceActive:
+UPDATE device_registration SET last_active_at = ? WHERE id = ?;

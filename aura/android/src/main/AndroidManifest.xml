@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.aura">
+    
+    <!-- Permissions -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="com.android.vending.BILLING" />
+    
+    <application
+        android:name=".AuraApplication"
+        android:allowBackup="true"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Aura"
+        android:dataExtractionRules="@xml/data_extraction_rules">
+        
+        <!-- Main Activity -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Aura">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        
+        <!-- Firebase Messaging Service -->
+        <service
+            android:name=".service.AuraFirebaseMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        
+        <!-- Notification Receivers -->
+        <receiver
+            android:name=".notification.NotificationReceiver"
+            android:exported="false"
+            android:permission="android.permission.SCHEDULE_EXACT_ALARM" />
+        
+        <receiver
+            android:name=".notification.SnoozeActionReceiver"
+            android:exported="false" />
+        
+        <receiver
+            android:name=".notification.DismissActionReceiver"
+            android:exported="false" />
+        
+        <receiver
+            android:name=".notification.CompleteActionReceiver"
+            android:exported="false" />
+        
+        <!-- Notification Channel (API 26+) -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="aura_reminders" />
+        
+    </application>
+</manifest>

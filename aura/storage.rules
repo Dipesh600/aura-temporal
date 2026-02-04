@@ -1,0 +1,63 @@
+rules_version = '2';
+
+/**
+ * Aura Storage Security Rules
+ * 
+ * Controls access to user-uploaded files (profile photos, attachments).
+ */
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    // Helper function to check authentication
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Check if user owns this path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Validate file size (max 5MB)
+    function isValidFileSize() {
+      return request.resource.size < 5 * 1024 * 1024;
+    }
+    
+    // Validate image content type
+    function isValidImage() {
+      return request.resource.contentType.matches('image/.*');
+    }
+    
+    // ===== User Profile Photos =====
+    
+    match /users/{userId}/profile/{fileName} {
+      // Users can read their own profile photos
+      allow read: if isOwner(userId);
+      
+      // Users can upload profile photos with restrictions
+      allow write: if isOwner(userId) && 
+                      isValidFileSize() && 
+                      isValidImage();
+    }
+    
+    // ===== Reminder Attachments =====
+    
+    match /users/{userId}/reminders/{reminderId}/{fileName} {
+      // Users can read their own attachments
+      allow read: if isOwner(userId);
+      
+      // Users can upload attachments with size limit
+      allow write: if isOwner(userId) && isValidFileSize();
+      
+      // Users can delete their own attachments
+      allow delete: if isOwner(userId);
+    }
+    
+    // ===== Deny all other access =====
+    
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

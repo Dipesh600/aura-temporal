@@ -1,0 +1,14 @@
+{
+  "type": "service_account",
+  "project_id": "aura-reminders-PLACEHOLDER",
+  "private_key_id": "PLACEHOLDER",
+  "private_key": "PLACEHOLDER",
+  "client_email": "firebase-adminsdk@aura-reminders-PLACEHOLDER.iam.gserviceaccount.com",
+  "client_id": "PLACEHOLDER",
+  "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+  "token_uri": "https://oauth2.googleapis.com/token",
+  "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+  "client_x509_cert_url": "PLACEHOLDER",
+  "universe_domain": "googleapis.com",
+  "_comment": "This is a placeholder. Replace with your actual Firebase google-services.json"
+}
